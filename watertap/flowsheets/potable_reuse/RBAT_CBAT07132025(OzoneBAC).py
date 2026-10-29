@@ -61,7 +61,7 @@ from watertap.core.wt_database import Database
 from watertap.unit_models.zero_order import (
     FeedZO,
     OzoneDPRZOv0,
-    BioActiveFiltrationDPRZO,
+    BioActiveFiltrationDPRZOv0,
     UltraFiltrationZO,
     GACZO,
     UVAOPZO,
@@ -302,7 +302,7 @@ def build_nonRO(working_directory=None, state=None, solute_list=None, effluent_t
     # non-RO DPR components
     non_RO.Ozone = OzoneDPRZOv0(property_package=m.fs.prop_zo, database=m.db, state=state, effluent_type=effluent_type,
                               LRVO3_required=LRVO3_req)
-    non_RO.BAF = BioActiveFiltrationDPRZO(property_package=m.fs.prop_zo, database=m.db, state=state)
+    non_RO.BAF = BioActiveFiltrationDPRZOv0(property_package=m.fs.prop_zo, database=m.db, state=state)
 
     # non_RO.UF = UltraFiltrationZO(property_package=m.fs.prop_zo, database=m.db)
     # non_RO.GAC = GACZO(property_package=m.fs.prop_zo, database=m.db)

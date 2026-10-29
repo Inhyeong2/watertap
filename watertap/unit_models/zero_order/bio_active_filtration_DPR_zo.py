@@ -54,6 +54,21 @@ class BioActiveFiltrationDPRZOData(ZeroOrderBaseData):
             self.flowsheet().time, units=pyunits.minute, doc="Empty bed contact time"
         )
 
+        self.bed_depth = Var(
+            self.flowsheet().time, initialize=3, bounds=(0, None), units=pyunits.m,
+            doc="Media bed depth h",
+        )
+
+        self.filtration_velocity = Var(
+            self.flowsheet().time, initialize=10, bounds=(0, None), units=pyunits.m / pyunits.hour,
+            doc="Filtration (surface loading) velocity v",
+        )
+
+        self.bed_area = Var(
+            self.flowsheet().time, initialize=100, bounds=(0, None), units=pyunits.m ** 2,
+            doc="Total filter surface area A",
+        )
+
         self.energy_electric_flow_vol_inlet = Var(
             units=pyunits.kWh / pyunits.m ** 3,
             doc="Electricity intensity with respect to inlet flowrate of unit",
@@ -89,42 +104,55 @@ class BioActiveFiltrationDPRZOData(ZeroOrderBaseData):
                     )
             )
 
-        @self.Constraint(self.flowsheet().time, doc="Activated carbon consumption [kg/year]")   # from Plumlee et al.
+        # Note on the design degrees of freedom (h, v, A, EBCT):
+        #   Q = A*v and v = h/EBCT  ->  bed volume A*h = Q*EBCT.
+        #   Every BAF cost depends only on Q and A*h (= Q*EBCT):
+        #     capex (1) structure/backwash/intermediate : f(Q)
+        #     capex (2) initial carbon charge           : A*h*density*price
+        #     opex  carbon replacement                  : A*h*density / replacement_interval
+        #     opex  electricity                         : intensity * Q
+        #   So once EBCT is set, every (A, h) pair with A*h = Q*EBCT costs the same; v/h
+        #   is not a cost decision. The flowsheet therefore fixes h (design value) and
+        #   lets v = h/EBCT and A = Q/v follow; the v bounds are a design check.
+        #   - RO train: BAF cost alone favors short EBCT -> EBCT goes to its lower bound.
+        #   - non-RO train: the TOC removal requirement is active and longer EBCT saves
+        #     more elsewhere than it costs here -> EBCT goes to its upper bound.
+        #   To make v/h a real decision, add a cost that depends on A or h separately
+        #   (e.g. area-based structure cost, h-dependent headloss/backwash energy).
+        @self.Constraint(self.flowsheet().time, doc="Q = A * v")
+        def area_constraint(b, t):
+            return b.properties_in[t].flow_vol == pyunits.convert(
+                b.bed_area[t] * b.filtration_velocity[t],
+                to_units=pyunits.m ** 3 / pyunits.s
+            )
+
+        @self.Constraint(self.flowsheet().time, doc="v = h / EBCT")
+        def velocity_constraint(b, t):
+            return b.filtration_velocity[t] == pyunits.convert(
+                b.bed_depth[t] / b.EBCT[t],
+                to_units=pyunits.m / pyunits.hour
+            )
+
+        # Carbon density
+        self.carbon_density = pyo.Param(
+            initialize=450, units=pyunits.kg / pyunits.m ** 3, mutable=True,
+            doc="Bulk density of the BAF carbon media (0.45 g/cm3)",
+        )
+
+        # Time period for replacement
+        self.replacement_interval = pyo.Param(
+            initialize=8, units=pyunits.year, mutable=True,
+            doc="Carbon media replacement interval",
+        )
+
+        @self.Expression(self.flowsheet().time, doc="Carbon mass in the filter bed [kg]")
+        def carbon_mass(b, t):
+            return b.bed_area[t] * b.bed_depth[t] * b.carbon_density
+
+        @self.Constraint(self.flowsheet().time, doc="Activated carbon consumption [kg/year]")
         def activated_carbon_constraint(b, t):
-            flow_mgd = pyo.units.convert(
-                b.properties_in[t].flow_vol,
-                to_units=pyunits.Mgallons / pyunits.day
-            )
-
-            # EBCT normalization
-            ebct_ratio = b.EBCT[t] / (10 * pyunits.minute)
-
-            # Calculated assuming 100% of the design flow capacity
-            average_capa = 1
-
-            # Volume of carbon per MGD
-            carbon_volume = pyunits.convert(
-                928 * pyunits.ft ** 3 / (pyunits.Mgallons / pyunits.day),
-                to_units=pyunits.m ** 3 / (pyunits.Mgallons / pyunits.day)
-            )
-            # Carbon density
-            carbon_density = pyunits.convert(
-                0.45 * pyunits.g / pyunits.cm ** 3,
-                to_units=pyunits.kg / pyunits.m ** 3
-            )
-
-            # Time period for replacement
-            replacement_interval = 8 * pyunits.year
-
-            # Final expression in kg/year
-            return b.activated_carbon[t] == (
-                    ebct_ratio
-                    * average_capa
-                    * flow_mgd
-                    * carbon_volume
-                    * carbon_density
-                    / replacement_interval
-            )
+            # Whole bed (A * h) replaced once per replacement interval
+            return b.activated_carbon[t] == b.carbon_mass[t] / b.replacement_interval
 
         # # self._perf_var_dict["Electricity Intensity"] = self.energy_electric_flow_vol_inlet
         # constant_intensity(self)
@@ -136,8 +164,10 @@ class BioActiveFiltrationDPRZOData(ZeroOrderBaseData):
     @staticmethod
     def cost_BAF(blk):
         """
-        General method for costing BAF addition. Capital cost is
-        based on the inlet flowrate and EBCT.
+        General method for costing BAF addition. Capital cost is the sum of
+        (1) structure + backwash + intermediate pumping, a function of the
+        inlet flowrate (Plumlee et al.), and (2) the initial carbon charge,
+        A * h * density * carbon unit price.
         """
         t0 = blk.flowsheet().time.first()
 
@@ -147,18 +177,27 @@ class BioActiveFiltrationDPRZOData(ZeroOrderBaseData):
             to_units=pyunits.Mgallons / pyunits.day,
         )
 
-        expr = (
+        base_currency = blk.config.flowsheet_costing_block.base_currency
+
+        # (1) structure + backwash + intermediate from Plumlee
+        structure_cost = (
                 (
-                        0.0043 * (
-                        pyunits.MUSD_2014 / ((pyunits.Mgallons / pyunits.day) * pyunits.minute)) * flow_mgd *
-                        blk.unit_model.EBCT[t0]
-                        + 0.2087 * (pyunits.MUSD_2014 / (pyunits.Mgallons / pyunits.day)) * flow_mgd
+                        0.2087 * (pyunits.MUSD_2014 / (pyunits.Mgallons / pyunits.day)) * flow_mgd
                         + 1.1643 * pyunits.MUSD_2014
                 )
                 / 1.3 # the above equation is equipment cost + 30% installation, therefore, here we divide it by 1.3 for the consistency
         )
 
-        expr = pyo.units.convert(expr, to_units=blk.config.flowsheet_costing_block.base_currency)
+        # (2) initial carbon charge
+        initial_charge_cost = (
+                blk.unit_model.carbon_mass[t0]
+                * blk.config.flowsheet_costing_block.activated_carbon_cost
+        )
+
+        expr = (
+                pyo.units.convert(structure_cost, to_units=base_currency)
+                + pyo.units.convert(initial_charge_cost, to_units=base_currency)
+        )
 
         # Get parameter dict from database
         parameter_dict = blk.unit_model.config.database.get_unit_operation_parameters(

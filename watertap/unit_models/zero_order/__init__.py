@@ -82,6 +82,7 @@ from .electrocoagulation_zo import ElectrocoagulationZO
 from .ozone_DPR_zo import OzoneDPRZO
 from .ozone_DPR_zo_v0 import OzoneDPRZOv0
 from .bio_active_filtration_DPR_zo import BioActiveFiltrationDPRZO
+from .bio_active_filtration_DPR_zo_v0 import BioActiveFiltrationDPRZOv0
 from .ultra_filtration_DPR_zo import UltraFiltrationDPRZO
 from .chlorination_DPR_zo import ChlorinationDPRZO
 from .gac_DPR_zo import GACDPRZO

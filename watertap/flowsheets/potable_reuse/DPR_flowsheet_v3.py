@@ -78,7 +78,7 @@ from watertap.core.wt_database import Database
 from watertap.unit_models.zero_order import (
     FeedZO,
     OzoneDPRZOv0,
-    BioActiveFiltrationDPRZO,
+    BioActiveFiltrationDPRZOv0,
     UltraFiltrationDPRZO,
     GACDPRZO,
     UVAOPDPRZO,
@@ -407,7 +407,7 @@ def build_nonRO(working_directory="module", state=None, solute_list=None, efflue
     m.fs.feed = FeedZO(property_package=m.fs.prop_zo)
     non_RO.Ozone = OzoneDPRZOv0(property_package=m.fs.prop_zo, database=m.db, state=state, effluent_type=effluent_type,
                               LRVO3_required=LRVO3_req)
-    non_RO.BAF = BioActiveFiltrationDPRZO(property_package=m.fs.prop_zo, database=m.db, state=state)
+    non_RO.BAF = BioActiveFiltrationDPRZOv0(property_package=m.fs.prop_zo, database=m.db, state=state)
     non_RO.UF = UltraFiltrationDPRZO(property_package=m.fs.prop_zo, database=m.db)
     non_RO.GAC = GACDPRZO(property_package=m.fs.prop_zo, database=m.db)
     non_RO.UV_AOP = UVAOPDPRZO(property_package=m.fs.prop_zo, database=m.db, treatment_train=treatment_train)
@@ -481,7 +481,7 @@ def build_RO(working_directory="module", state=None, solute_list=None, effluent_
     if not is_ipr:
         non_RO.Ozone = OzoneDPRZOv0(property_package=m.fs.prop_zo, database=m.db, state=state, effluent_type=effluent_type,
                                   LRVO3_required=LRVO3_req)
-        non_RO.BAF = BioActiveFiltrationDPRZO(property_package=m.fs.prop_zo, database=m.db, state=state)
+        non_RO.BAF = BioActiveFiltrationDPRZOv0(property_package=m.fs.prop_zo, database=m.db, state=state)
         m.fs.byproduct_BAF = Product(property_package=m.fs.prop_zo)
     non_RO.UF = UltraFiltrationDPRZO(property_package=m.fs.prop_zo, database=m.db)
     m.fs.byproduct_UF = Product(property_package=m.fs.prop_zo)

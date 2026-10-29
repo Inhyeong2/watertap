@@ -7,6 +7,17 @@ default:
   EBCT:
     value: 20
     units: min
+  # filtration_velocity / bed_depth / bed_area are used only by BioActiveFiltrationDPRZO
+  # (h, v, A design model); BioActiveFiltrationDPRZOv0 ignores them.
+  filtration_velocity: # v = h/EBCT, computed (reference only; design check 5 - 12 m/h)
+    value: 9
+    units: m/hr
+  bed_depth: # h, reference only (fixed at 3 m in the flowsheet's set_operating_conditions; reference range 1.5 - 3.3 m)
+    value: 3
+    units: m
+  bed_area: # A, computed from Q = A*v (reference only)
+    value: None
+    units: m^2
 #  backwashing:
 #    value: 7
 #    units: 1/day
