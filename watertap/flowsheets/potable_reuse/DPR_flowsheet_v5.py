@@ -641,11 +641,7 @@ def set_operating_conditions(m, solute_list=None, treatment_train=None, state=No
 
         non_RO.BAF.load_parameters_from_database(use_default_removal=True)
         non_RO.BAF.EBCT[0].fix(20)
-        non_RO.BAF.bed_depth[0].fix(3)  # design value; v = h/EBCT and A = Q/v follow.
-        # BAF cost depends only on Q and Q*EBCT, so h is not a cost decision. h in
-        # [2.5, 3.0] m keeps the full EBCT range 15-30 min inside v = 5-12 m/h.
-        # Reference design range for h: 1.5-3.3 m (was the optimization bound when h
-        # was free; with v = 5-12 m/h it allows EBCT 7.5-39.6 min, so it never bound).
+        _fix_baf_loading_rate(non_RO.BAF)
 
         non_RO.UF.load_parameters_from_database(use_default_removal=True)
 
@@ -672,11 +668,7 @@ def set_operating_conditions(m, solute_list=None, treatment_train=None, state=No
 
             non_RO.BAF.load_parameters_from_database(use_default_removal=True)
             non_RO.BAF.EBCT[0].fix(20)
-            non_RO.BAF.bed_depth[0].fix(3)  # design value; v = h/EBCT and A = Q/v follow.
-            # BAF cost depends only on Q and Q*EBCT, so h is not a cost decision. h in
-            # [2.5, 3.0] m keeps the full EBCT range 15-30 min inside v = 5-12 m/h.
-            # Reference design range for h: 1.5-3.3 m (was the optimization bound when h
-            # was free; with v = 5-12 m/h it allows EBCT 7.5-39.6 min, so it never bound).
+            _fix_baf_loading_rate(non_RO.BAF)
 
         non_RO.UF.load_parameters_from_database(use_default_removal=True)
 
@@ -1247,6 +1239,36 @@ def _setup_ozone_optimization(non_RO, state):
         non_RO.Ozone.O3toTOC[0].setlb(OZONE_O3TOC_MIN)
         non_RO.Ozone.O3toTOC[0].setub(OZONE_O3TOC_MAX)
 
+# BAF filter geometry. Bed depth range from SI Text S7: 1.5-3.3 m (5 to 10.7 ft);
+# the upper end is taken as 10.7 ft exactly, which is also Plumlee's 20 min bed
+# depth at v_ref = 9.78 m/h. Loading-rate range 5-12 m/h (2-5 gpm/ft2).
+_BAF_H_MIN_M = 1.5
+_BAF_H_MAX_M = 10.7 * 0.3048
+_BAF_V_MIN_M_PER_H = 5.0
+
+
+def _fix_baf_loading_rate(BAF):
+    """Square-problem setting: v = v_ref, h = v*EBCT follows (3.26 m at EBCT 20)."""
+    BAF.bed_depth[0].unfix()
+    BAF.filtration_velocity[0].fix(value(BAF.v_ref))
+
+
+def _free_baf_design(BAF):
+    """Optimization setting: EBCT is the decision, h and v are bounded.
+
+    The structure cost scales with the filter area A = Q/v and nothing else
+    depends on v or h separately, so the optimizer takes v as large as allowed:
+    v = min(v_ref, h_max/EBCT). Up to EBCT = h_max/v_ref (20 min) the bed deepens
+    at the Plumlee loading rate; beyond it h sits at h_max and v is lowered.
+    """
+    BAF.filtration_velocity[0].unfix()
+    BAF.filtration_velocity[0].setlb(_BAF_V_MIN_M_PER_H)
+    BAF.filtration_velocity[0].setub(value(BAF.v_ref))
+    BAF.bed_depth[0].unfix()
+    BAF.bed_depth[0].setlb(_BAF_H_MIN_M)
+    BAF.bed_depth[0].setub(_BAF_H_MAX_M)
+
+
 def _baf_toc_removal_expr(non_RO, t):
     """BAF TOC removal correlation: a coded factorial regression in the upstream
     ozone dose and the BAF contact time. Single source of truth for the correlation
@@ -1359,13 +1381,7 @@ def optimize_operation(m, state = None, effluent_type = None, treatment_train = 
         non_RO.BAF.EBCT[0].setlb(15)
         non_RO.BAF.EBCT[0].setub(30)
 
-        # h stays fixed (set_operating_conditions); v = h/EBCT is dependent, its
-        # bounds are a design check. At h = 3 m they map to EBCT 15-36 min.
-        # If h is ever freed again, its reference range is 1.5-3.3 m:
-        #   non_RO.BAF.bed_depth[0].unfix(); setlb(1.5); setub(3.3)
-        # but BAF cost does not depend on h, so v/h would be non-unique.
-        non_RO.BAF.filtration_velocity[0].setlb(5)
-        non_RO.BAF.filtration_velocity[0].setub(12)
+        _free_baf_design(non_RO.BAF)
 
         non_RO.BAF.removal_frac_mass_comp[0, "toc"].unfix()
         non_RO.BAF.removal_frac_mass_comp[0, "toc"].setlb(0.0)
@@ -1474,13 +1490,7 @@ def optimize_operation(m, state = None, effluent_type = None, treatment_train = 
             non_RO.BAF.EBCT[0].setlb(15)
             non_RO.BAF.EBCT[0].setub(30)
 
-            # h stays fixed (set_operating_conditions); v = h/EBCT is dependent, its
-            # bounds are a design check. At h = 3 m they map to EBCT 15-36 min.
-            # If h is ever freed again, its reference range is 1.5-3.3 m:
-            #   non_RO.BAF.bed_depth[0].unfix(); setlb(1.5); setub(3.3)
-            # but BAF cost does not depend on h, so v/h would be non-unique.
-            non_RO.BAF.filtration_velocity[0].setlb(5)
-            non_RO.BAF.filtration_velocity[0].setub(12)
+            _free_baf_design(non_RO.BAF)
 
             non_RO.BAF.removal_frac_mass_comp[0, "toc"].unfix()
             non_RO.BAF.removal_frac_mass_comp[0, "toc"].setlb(0.0)
@@ -1674,9 +1684,8 @@ def get_sweep_handles(m, treatment_train=None):
     if treatment_train != "IPR":
         inputs["cl_contact_time"] = m.fs.non_RO.Cl.contact_time[0]
         decisions["baf_ebct"] = m.fs.non_RO.BAF.EBCT[0]
-        # BAF h is a fixed design input; v and A are dependent (v = h/EBCT, A = Q/v),
-        # so they are outputs, not sweep targets.
-        inputs["baf_bed_depth"] = m.fs.non_RO.BAF.bed_depth[0]
+        # BAF h, v and A follow from EBCT through v = min(v_ref, h_max/EBCT)
+        # (see _free_baf_design), so they are outputs, not sweep targets.
         decisions["ozone_o3toc"] = m.fs.non_RO.Ozone.O3toTOC[0]
 
     # All of the following were verified (probe: perturb x0.9 -> re-solve -> LCOW

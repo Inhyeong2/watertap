@@ -104,21 +104,29 @@ class BioActiveFiltrationDPRZOData(ZeroOrderBaseData):
                     )
             )
 
-        # Note on the design degrees of freedom (h, v, A, EBCT):
+        # Design degrees of freedom (h, v, A, EBCT):
         #   Q = A*v and v = h/EBCT  ->  bed volume A*h = Q*EBCT.
-        #   Every BAF cost depends only on Q and A*h (= Q*EBCT):
-        #     capex (1) structure/backwash/intermediate : f(Q)
-        #     capex (2) initial carbon charge           : A*h*density*price
+        #   Costs:
+        #     capex (1) structure/backwash/intermediate : f(A)  (Plumlee, see cost_BAF)
+        #     capex (2) initial carbon charge           : A*h*density*price = Q*EBCT*...
         #     opex  carbon replacement                  : A*h*density / replacement_interval
         #     opex  electricity                         : intensity * Q
-        #   So once EBCT is set, every (A, h) pair with A*h = Q*EBCT costs the same; v/h
-        #   is not a cost decision. The flowsheet therefore fixes h (design value) and
-        #   lets v = h/EBCT and A = Q/v follow; the v bounds are a design check.
-        #   - RO train: BAF cost alone favors short EBCT -> EBCT goes to its lower bound.
-        #   - non-RO train: the TOC removal requirement is active and longer EBCT saves
-        #     more elsewhere than it costs here -> EBCT goes to its upper bound.
-        #   To make v/h a real decision, add a cost that depends on A or h separately
-        #   (e.g. area-based structure cost, h-dependent headloss/backwash energy).
+        #   Plumlee's cost functions were built at one loading rate (v_ref = 9.78 m/h,
+        #   4 gpm/ft2) for EBCT 10 and 20 min with identical structure cost: the filter
+        #   area is the same and only the bed depth differs (5.35 vs 10.7 ft). The
+        #   structure cost therefore scales with A, not with bed volume.
+        #   Design rule (enforced by bounds in the flowsheet, v <= v_ref, h <= h_max):
+        #   only capex (1) depends on A, so the optimizer keeps A as small as it can,
+        #   i.e. v as large as allowed:
+        #     v = min(v_ref, h_max/EBCT)
+        #   Up to EBCT = h_max/v_ref the bed simply deepens at the Plumlee loading rate;
+        #   beyond it the depth sits at h_max and the loading rate is lowered, which
+        #   enlarges A and hence the structure cost.
+        self.v_ref = pyo.Param(
+            initialize=9.78, units=pyunits.m / pyunits.hour, mutable=True,
+            doc="Plumlee design loading rate (4 gpm/ft2); upper bound on v in the flowsheet",
+        )
+
         @self.Constraint(self.flowsheet().time, doc="Q = A * v")
         def area_constraint(b, t):
             return b.properties_in[t].flow_vol == pyunits.convert(
@@ -165,24 +173,22 @@ class BioActiveFiltrationDPRZOData(ZeroOrderBaseData):
     def cost_BAF(blk):
         """
         General method for costing BAF addition. Capital cost is the sum of
-        (1) structure + backwash + intermediate pumping, a function of the
-        inlet flowrate (Plumlee et al.), and (2) the initial carbon charge,
-        A * h * density * carbon unit price.
+        (1) structure + backwash + intermediate pumping (Plumlee et al.), and
+        (2) the initial carbon charge, A * h * density * carbon unit price.
+        Plumlee's equation (1), 0.2087*Q[MGD] + 1.1643 [MUSD_2014], was built at a
+        single loading rate (9.78 m/h, 4 gpm/ft2), where 1 MGD corresponds to
+        16.127 m2 of filter area. It is therefore applied as a linear function of
+        filter area: 0.012941 [MUSD_2014/m2] * A + 1.1643 [MUSD_2014].
         """
         t0 = blk.flowsheet().time.first()
 
-        # Convert flow to MGD
-        flow_mgd = pyo.units.convert(
-            blk.unit_model.properties_in[t0].flow_vol,
-            to_units=pyunits.Mgallons / pyunits.day,
-        )
-
         base_currency = blk.config.flowsheet_costing_block.base_currency
 
-        # (1) structure + backwash + intermediate from Plumlee
+        # (1) structure + backwash + intermediate from Plumlee, linear in filter area A.
+        # 0.012941 MUSD/m2 = 0.2087 MUSD/MGD / (16.127 m2/MGD at 9.78 m/h).
         structure_cost = (
                 (
-                        0.2087 * (pyunits.MUSD_2014 / (pyunits.Mgallons / pyunits.day)) * flow_mgd
+                        0.012941 * (pyunits.MUSD_2014 / pyunits.m ** 2) * blk.unit_model.bed_area[t0]
                         + 1.1643 * pyunits.MUSD_2014
                 )
                 / 1.3 # the above equation is equipment cost + 30% installation, therefore, here we divide it by 1.3 for the consistency

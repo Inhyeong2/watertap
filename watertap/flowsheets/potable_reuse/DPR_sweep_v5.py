@@ -58,8 +58,9 @@ from idaes.core.util.model_statistics import degrees_of_freedom
 # do not overwrite the flat-RO Monte Carlo results.
 #
 # v5: builds DPR_flowsheet_v5, whose BAF (BioActiveFiltrationDPRZO) adds bed depth h,
-# filtration velocity v and area A and costs the initial carbon charge from A*h. h is a
-# fixed design input (handle 'baf_bed_depth'); v and A follow from EBCT and are outputs.
+# filtration velocity v and area A and costs the initial carbon charge from A*h. The
+# structure cost scales with A, and v = min(9.78 m/h, h_max/EBCT) with h in 1.5-3.26 m,
+# so h, v and A all follow from EBCT and are outputs.
 #
 # v4 note -- this sweep differed from DPR_sweep_v3 only in what it builds: DPR_flowsheet_v4 (the
 # theoretical-CT ozone model, OzoneDPRZO) instead of v3 (the polynomial OzoneDPRZOv0),
