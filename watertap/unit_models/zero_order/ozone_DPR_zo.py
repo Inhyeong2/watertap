@@ -52,16 +52,27 @@ __author__ = "Inhyeong Jeon"
 # --------------------------------------------------------------------------- #
 # Correlation coefficients -- single source of truth                            #
 # --------------------------------------------------------------------------- #
-# First-order ozone decay constant k [1/min] as a linear function of the O3:TOC
-# ratio, calibrated separately for secondary and tertiary effluent (Gerrity data
-# over r = 0.5-1.0). Secondary effluent carries more TOC, so ozone decays faster
-# (larger k) and less CT is attainable from the same dose.
-_K_COEFFS = {"TERTIARY": (-0.6422, 0.8342), "SECONDARY": (-0.2637, 0.5251)}
+# First-order ozone decay constant k [1/min] as a function of the O3:TOC ratio r,
+# calibrated separately for secondary and tertiary effluent (Gerrity et al., 2014):
+#   secondary : k = 1.824 * exp(-1.863 * r)
+#   tertiary  : k = 0.158 * r ** (-1.672)
+# k decreases with r, and secondary effluent decays faster than tertiary over the
+# whole design range r = 0.5-1.0. (Earlier versions used linear approximations,
+# (-0.2637 r + 0.5251) and (-0.6422 r + 0.8342), which do not reproduce these
+# forms; the original correlations are used directly.) r is bounded well away
+# from zero (O3:TOC >= 0.5 in the flowsheet), so the power law is well behaved.
+_K_FORMS = {
+    "SECONDARY": ("exp", 1.824, -1.863),
+    "TERTIARY": ("power", 0.158, -1.672),
+}
 # Ozone residual 30 s after application, C_30s = _C30_SLOPE*r + _C30_INTERCEPT
 # [mg/L] (Pang et al., 2023).
 _C30_SLOPE, _C30_INTERCEPT = 0.704, 1.136
 # Required Cryptosporidium exposure per log reduction [mg.min/L].
 _CT_PER_LRV = 2.47
+# Ozone demand of nitrite: O3 + NO2- -> NO3- + O2 (1:1 molar), i.e.
+# 48/14 = 3.43 mg O3 per mg NO2-N (Naumov et al., 2010; Lee et al., 2013).
+_O3_PER_NO2N = 47.997 / 14.0067
 # Duration of the instantaneous-ozone-demand window [min]; the residual sits at
 # C_30s over it and decays first-order afterwards.
 _IOD_MIN = 0.5
@@ -73,11 +84,15 @@ _HRT_FLOOR_MIN = 5.0
 
 def decay_constant(o3_to_toc, effluent_type):
     """First-order ozone decay constant k [1/min]. Plain floats, no Pyomo."""
+    import math
+
     try:
-        slope, intercept = _K_COEFFS[effluent_type.upper()]
+        form, a, b = _K_FORMS[effluent_type.upper()]
     except KeyError:
         raise ConfigurationError(f"Unsupported effluent_type: {effluent_type}")
-    return slope * o3_to_toc + intercept
+    if form == "exp":
+        return a * math.exp(b * o3_to_toc)
+    return a * o3_to_toc ** b
 
 
 def achieved_CT(contact_time, o3_to_toc, effluent_type):
@@ -206,8 +221,9 @@ class OzoneDPRZOData(ZeroOrderBaseData):
 
         self.O3toTOC = Var(
             self.flowsheet().time,
+            initialize=0.75,  # must start > 0: the tertiary k is a power law in O3:TOC
             units=pyunits.dimensionless,
-            bounds=(0, None),
+            bounds=(0.5, None),  # correlation range lower limit (Gerrity); also keeps r > 0 for the power-law k
             doc="O3:TOC",
         )
 
@@ -240,18 +256,37 @@ class OzoneDPRZOData(ZeroOrderBaseData):
             doc="Ozone generation power demand",
         )
 
-        # First-order ozone decay constant as a (linear) function of the O3:TOC
-        # ratio; distinct calibration for secondary vs tertiary effluent. This is
-        # now actually used by the O3:TOC constraint below.
-        if self.config.effluent_type.upper() not in _K_COEFFS:
+        # LOX feed gas: the generator is fed pure O2 (LOX-fed, matching the LOX system
+        # in the Plumlee capital cost) once-through, so the O2 purchased equals the
+        # total product-gas mass = O3 produced / (O3 weight fraction in the gas).
+        # 12 wt% is the optimum recommended by Taylor et al. (2011), range 10-14 wt%.
+        self.ozone_wt_frac_feed_gas = pyo.Param(
+            initialize=0.12, mutable=True, units=pyunits.dimensionless,
+            doc="Ozone-in-oxygen concentration of the generator product gas (wt fraction)",
+        )
+        self.oxygen_flow_mass = pyo.Expression(
+            self.flowsheet().time,
+            rule=lambda b, t: b.ozone_flow_mass[t] / b.ozone_wt_frac_feed_gas,
+            doc="Liquid oxygen consumption [lb/hr]",
+        )
+
+        # First-order ozone decay constant as a function of the O3:TOC ratio
+        # (see _K_FORMS); distinct calibration for secondary vs tertiary effluent.
+        if self.config.effluent_type.upper() not in _K_FORMS:
             raise ConfigurationError(
                 f"Unsupported effluent_type: {self.config.effluent_type}"
             )
-        _k_slope, _k_int = _K_COEFFS[self.config.effluent_type.upper()]
+        _k_form, _k_a, _k_b = _K_FORMS[self.config.effluent_type.upper()]
+
+        def _k_rule(b, t):
+            if _k_form == "exp":
+                return _k_a * pyo.exp(_k_b * b.O3toTOC[t]) * (1 / pyunits.min)
+            return _k_a * b.O3toTOC[t] ** _k_b * (1 / pyunits.min)
+
         self.kO3 = pyo.Expression(
             self.flowsheet().time,
-            rule=lambda b, t: (_k_slope * b.O3toTOC[t] + _k_int) * (1 / pyunits.min),
-            doc=f"Reaction rate constant for {self.config.effluent_type.lower()} effluent",
+            rule=_k_rule,
+            doc=f"Ozone decay constant for {self.config.effluent_type.lower()} effluent",
         )
 
         # Fail fast on a required LRV the CT relationship cannot deliver, instead of
@@ -264,7 +299,7 @@ class OzoneDPRZOData(ZeroOrderBaseData):
 
         self.nitrite = pyo.Expression(
             self.flowsheet().time,
-            rule=lambda b, t: b.properties_in[t].conc_mass_comp["nitrite"] / (46.0055 / 14.0067),  # Nitrite --> Nitrogen
+            rule=lambda b, t: b.properties_in[t].conc_mass_comp["nitrite"] / (46.0055 / 14.0067),  # mass as NO2- -> mass as NO2-N
             doc="Nitrite concentration at each time step",
         )
 
@@ -354,7 +389,7 @@ class OzoneDPRZOData(ZeroOrderBaseData):
                                 to_units=pyunits.mg / pyunits.liter,
                             ) * b.O3toTOC[t]
                     ) / b.mass_transfer_efficiency[t]
-                    + pyunits.convert(
+                    + _O3_PER_NO2N * pyunits.convert(
                 b.nitrite[t],
                 to_units=pyunits.mg / pyunits.liter
             )
@@ -394,18 +429,21 @@ class OzoneDPRZOData(ZeroOrderBaseData):
         contact_time = blk.unit_model.contact_time[t0]
         ozone_conc = blk.unit_model.ozone_consumption[t0]
 
+        # Plumlee et al. (2014) Tables S-1/S-2 (3 mg/L dose, 5 min HRT), split by
+        # what sizes each part (pre-installation costs; TIC applied below):
+        #   contactor  0.0049*Q + 0.041  -- basin volume = Q*HRT -> scales with HRT/5
+        #   equipment  0.0188*Q + 2.152  -- generators, LOX system, injection, destruct,
+        #              controls; sized by lb O3/day = Q*dose -> independent of HRT
+        #   (sum = 0.0237*Q + 2.1926, the combined fit used previously)
+        # Dose correction (Plumlee SI Sec. 3.0): 0.0156*Q*(dose/3 - 1) on the ozone
+        # equipment only; contactor size is unchanged by dose.
+        mgd_cost = pyunits.MUSD_2014 / (pyunits.Mgallons / pyunits.day)
+        hrt_ratio = pyo.units.convert(contact_time / (5 * pyunits.min), to_units=pyunits.dimensionless)
+        dose_ratio = pyo.units.convert(ozone_conc / (3 * pyunits.mg / pyunits.liter), to_units=pyunits.dimensionless)
         expr = (
-                pyo.units.convert(blk.unit_model.contact_time[t0] / (5 * pyunits.min), to_units=pyunits.dimensionless)
-                * (
-                        0.0237 * (pyunits.MUSD_2014 / (pyunits.Mgallons / pyunits.day)) * flow_mgd
-                        + 2.1926 * pyunits.MUSD_2014
-                        + 0.0156 * (pyunits.MUSD_2014 / (pyunits.Mgallons / pyunits.day)) * flow_mgd * (
-                                pyo.units.convert(
-                                    blk.unit_model.ozone_consumption[t0] / (3 * pyunits.mg / pyunits.liter),
-                                    to_units=pyunits.dimensionless
-                                ) - 1
-                        )
-                )
+                hrt_ratio * (0.0049 * mgd_cost * flow_mgd + 0.041 * pyunits.MUSD_2014)
+                + 0.0188 * mgd_cost * flow_mgd + 2.152 * pyunits.MUSD_2014
+                + 0.0156 * mgd_cost * flow_mgd * (dose_ratio - 1)
         )
         expr = pyo.units.convert(expr, to_units=blk.config.flowsheet_costing_block.base_currency)
 
@@ -434,4 +472,7 @@ class OzoneDPRZOData(ZeroOrderBaseData):
         # Register flows
         blk.config.flowsheet_costing_block.cost_flow(
             blk.unit_model.electricity[t0], "electricity"
+        )
+        blk.config.flowsheet_costing_block.cost_flow(
+            blk.unit_model.oxygen_flow_mass[t0], "liquid_oxygen"
         )

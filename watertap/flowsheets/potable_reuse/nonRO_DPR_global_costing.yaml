@@ -29,6 +29,10 @@ defined_flows:
     value: 1.53
     units: USD_2020/kg
     purity: 1
+  liquid_oxygen:  # ozone feed gas; $145/short ton = $0.0725/lb (2011), Taylor et al. (2011), Florida Water Resources Journal, Oct 2011, 10-18
+    value: 0.15983
+    units: USD_2011/kg
+    purity: 1
   brine_disposal:
     value: 1
     units: USD_2020/m**3

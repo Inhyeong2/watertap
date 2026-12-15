@@ -184,13 +184,13 @@ def DPR_initial_setting(state=None, treatment_train=None, effluent_type=None):  
             "toc": 0.01 * pyunits.kg / pyunits.m ** 3, # 1kg/m3 = 1000 mg/L
             "tds": 0.5 * pyunits.kg / pyunits.m ** 3,
             "nitrate": 0.01 * (62.0049/14.0067) * pyunits.kg / pyunits.m ** 3,
-            "nitrite": 0.01 * (46.0055/14.0067) * pyunits.kg / pyunits.m ** 3,
+            "nitrite": 0.0005 * (46.0055 / 14.0067) * pyunits.kg / pyunits.m ** 3,  # 0.5 mg NO2-N/L (nitrified effluent)
         },
         "SECONDARY": {
             "toc": 0.01 * pyunits.kg / pyunits.m ** 3,
             "tds": 1 * pyunits.kg / pyunits.m ** 3,
             "nitrate": 0.01 * (62.0049 / 14.0067) * pyunits.kg / pyunits.m ** 3,
-            "nitrite": 0.01 * (46.0055 / 14.0067) * pyunits.kg / pyunits.m ** 3,
+            "nitrite": 0.0005 * (46.0055 / 14.0067) * pyunits.kg / pyunits.m ** 3,  # 0.5 mg NO2-N/L (nitrified effluent)
         },
     }
     selected_solutes = solute_list[effluent_type]
