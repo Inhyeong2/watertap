@@ -11,11 +11,18 @@ defined_flows:
   membrane_replacement: # same with electricity
     value: 0.08
     units: USD_2020/kWh
+  chemical_consumption: # same with electricity (UF chemicals encoded as kWh-equivalent)
+    value: 0.08
+    units: USD_2020/kWh
   lamp_replacement:
     value: 0.00000652122   # Lamp replacement cost (M$_2014/day) = 0.00000630137 * MGD (from Plumlee et al.)
     units: USD_2020/gallon
-  chlorine:
+  chlorine:  # CatCost v1.0.4 price survey (NREL, 2021), USD 2020; same as WaterTAP3 chemical_costs.csv
     value: 0.34
+    units: USD_2020/kg
+    purity: 1
+  ammonia:  # pre-UF chloramination (RO trains); CatCost v1.0.4 price survey (NREL, 2021), USD 2020; same as WaterTAP3 chemical_costs.csv
+    value: 0.79
     units: USD_2020/kg
     purity: 1
   hydrogen_peroxide:

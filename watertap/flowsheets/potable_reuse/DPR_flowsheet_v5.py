@@ -671,6 +671,9 @@ def set_operating_conditions(m, solute_list=None, treatment_train=None, state=No
             _fix_baf_loading_rate(non_RO.BAF)
 
         non_RO.UF.load_parameters_from_database(use_default_removal=True)
+        # Chloramination ahead of UF/RO for membrane biofouling control (2-4 mg/L as Cl2 typical in
+        # potable reuse); it is the source of the chloramine residual carried to UV/AOP below.
+        non_RO.UF.chloramine_dose.set_value(3 * pyunits.mg / pyunits.L)
 
         # First translator block
         m.fs.tb_pre_main.properties_out[0].temperature.fix(feed_temperature)
@@ -733,7 +736,7 @@ def set_operating_conditions(m, solute_list=None, treatment_train=None, state=No
         non_RO.UV_AOP.hydrogen_peroxide_dose[0].fix(5)
         # 2.5 mg/L = residual chloramine reaching the UV reactor (carried through RO from upstream
         # biofouling chloramination), NOT a dose applied here. It is a UV interferent only; its chemical
-        # cost is not counted. See the detailed note at chloramine_dose in uv_aop_DPR_zo.py.
+        # cost is counted at the UF inlet (UF.chloramine_dose). See the note in uv_aop_DPR_zo.py.
         non_RO.UV_AOP.chloramine_dose[0].fix(2.5)
 
         if treatment_train != "IPR":  # IPR has no final chlorination barrier
