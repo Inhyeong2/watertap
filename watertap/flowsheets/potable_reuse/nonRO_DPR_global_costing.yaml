@@ -40,6 +40,18 @@ defined_flows:
     value: 0.11023
     units: USD_2017/kg
     purity: 1
+  antiscalant:  # RO scale inhibitor (100% effective), $3,312/dry short ton (USD 2012), WateReuse Reuse-10-01 (2014) Table 4.3
+    value: 3.6508
+    units: USD_2012/kg
+    purity: 1
+  lime:  # post-RO stabilization, hydrated lime Ca(OH)2, $179/dry short ton (USD 2012), Reuse-10-01 Table 4.3; CatCost v1.0.4: 0.15 USD_2020/kg
+    value: 0.19731
+    units: USD_2012/kg
+    purity: 1
+  carbon_dioxide:  # post-RO stabilization, $138/dry short ton (USD 2012), Reuse-10-01 Table 4.3
+    value: 0.15212
+    units: USD_2012/kg
+    purity: 1
   brine_disposal:
     value: 1
     units: USD_2020/m**3
