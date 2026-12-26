@@ -9,7 +9,7 @@ v7 changes (RO ion layer; everything else as in v6):
   2. Nitrate/nitrite leave the RO at the ion-layer permeate concentration (was a fixed 90 %).
   3. Concentrate LSI at the last-stage membrane wall <= 1.8 (optimize only); pre-RO H2SO4 (decided as
      the fraction of feed alkalinity neutralized, 0-0.8) with its chemical cost (Reuse-10-01 price).
-  4. Post-RO CO2 dose = lime demand (1.188 mg CO2/mg lime) - permeate CO2 (was fixed 25 mg/L).
+  4. Post-RO CO2 dose = lime demand (1.188 mg CO2/mg lime) - permeate CO2, floored at 0 (was fixed 25 mg/L).
   Needs sulfuric_acid in nonRO_DPR_global_costing.yaml.
   Post-check of the other scalants (gypsum, barite, celestite, silica): DPR_ion_postcheck_v7.py (PHREEQC).
 
@@ -22,7 +22,8 @@ v7 changes (RO ion layer; everything else as in v6):
     - CO2 not rejected; carbonate at 25 C by default (temperature_C only affects the chemistry, not RO).
     - LSI limit 1.8 and scalant limits are membrane-supplier (Hydranautics) values, not peer-reviewed.
     - Ion sums are not forced to equal the model TDS (gravimetric TDS also holds organics / unmeasured).
-    - Pre-RO acid: chemical cost only; feed-system capital omitted (no Reuse-10-01 line item).
+    - Pre-RO acid: chemical cost only; no separate feed-system capital (Reuse-10-01 doses 25 mg/L H2SO4
+      with no acid facility line; sulfuric acid is already stored on site for membrane cleaning there).
 
 v6 changes (RO costing; everything else as in v5):
   1. RO membrane/pump/ERD unit costs are no longer pre-multiplied by the total investment
@@ -2335,7 +2336,7 @@ def add_costing(m, treatment_train=None):
             doc="Installed capital cost of RO balance of plant (EPA WBS RO/NF model)",
         )
 
-        # RO pretreatment chemical and consumables (no sulfuric acid; antiscalant only).
+        # RO pretreatment chemical and consumables (antiscalant; optional sulfuric acid below).
         #   - antiscalant dose 3.5 mg/L of RO feed (Reuse-10-01 Table 4.2), price in the costing yaml
         #   - antiscalant feed equipment (storage tank, containment, metering pumps, valves; EPA WBS
         #     items 2.3-2.6, 4.1.2, 5.2): 0.0129 * Q_product^0.347 MUSD_2021 installed (within +/-10%)
@@ -2383,14 +2384,14 @@ def add_costing(m, treatment_train=None):
             doc="Pre-RO sulfuric acid cost",
         )
 
-        # Post-RO stabilization after UV/AOP: lime + CO2, no decarbonation (no acid upstream of RO).
-        #   Ca(OH)2 + 2 CO2 -> Ca(HCO3)2, i.e. 1.19 mg CO2 per mg lime. Lime 46 mg/L (Reuse-10-01) gives
-        #   ~62 mg/L as CaCO3 of Ca hardness and alkalinity; it needs ~55 mg/L CO2. Free CO2 passes the RO
-        #   membrane unrejected (Hydranautics TAB111, 2022), so permeate CO2 = RO feed CO2. From the measured
-        #   tertiary / O3-BAC effluent of Trussell & Pisarenko (2024) Table 1 (pH 6.83 / 6.77, alkalinity
-        #   101 / 99 mg/L as CaCO3) and pKa1 = 6.35 (25 C), feed CO2 = 29 / 33 mg/L, taken as 30 mg/L,
-        #   so 25 mg/L CO2 is added. (Check: Reuse-10-01 adds 10 mg/L CO2 after dosing 25 mg/L H2SO4,
-        #   which converts ~22 mg/L of alkalinity to CO2: ~30 + 22 + 10 = ~60 mg/L, consistent.)
+        # Post-RO stabilization after UV/AOP: lime + CO2, no decarbonation.
+        #   Ca(OH)2 + 2 CO2 -> Ca(HCO3)2: 2 x 44.01 / 74.09 = 1.188 mg CO2 per mg lime. Lime 46 mg/L
+        #   (Reuse-10-01) gives ~62 mg/L as CaCO3 of Ca hardness and alkalinity and needs 54.6 mg/L CO2.
+        #   Free CO2 passes the RO membrane unrejected (Hydranautics TAB111, 2022), so the permeate already
+        #   carries the RO-feed CO2 of the ion layer (incl. CO2 released by any pre-RO acid); only the
+        #   balance is added. The dose is floored at 0 (smooth max, eps 0.01 mg/L): if the permeate CO2
+        #   exceeds the lime demand (high-TDS, low-pH feed), no CO2 is added (the excess would need
+        #   decarbonation, which is not modeled).
         #   Capital: Reuse-10-01 Appendix E, Scenario 2B facility costs (USD 2012, installed)
         #   "Dry Chemical: Lime" 0.84/1.90/5.41 M$ and "Recarbonation: CO2" 0.28/0.52/0.90 M$ at 5/20/70 MGD,
         #   fitted as 0.2571*Q^0.704 (within +/-11%) and 0.1376*Q^0.443 (within 1%) MUSD_2012;
@@ -2398,13 +2399,12 @@ def add_costing(m, treatment_train=None):
         #   curves gave ~3x these values and the CO2 curve has no documented source, so the units
         #   non_RO.CO2_addition / non_RO.lime_addition are not given WaterTAP costing blocks.)
         # Lime dose is the lime_addition unit's chemical_dosage (46 mg/L, set in set_operating_conditions).
-        # v7: the CO2 dose is no longer fixed at 25 mg/L. Lime needs 2 CO2 per Ca(OH)2
-        # (2 x 44.01 / 74.09 = 1.188 mg CO2 per mg lime); the permeate already carries the RO-feed CO2
-        # (ion layer, incl. CO2 released by any pre-RO acid), so only the balance is added.
+        co2_balance = (1.188 * non_RO.lime_addition.chemical_dosage
+                       - RO_main.ions.CO2 * pyunits.mg / pyunits.L)
+        co2_eps = 0.01 * pyunits.mg / pyunits.L
         m.fs.post_co2_dose = Expression(
-            expr=1.188 * non_RO.lime_addition.chemical_dosage
-            - RO_main.ions.CO2 * pyunits.mg / pyunits.L,
-            doc="Post-treatment CO2 dose (added at non_RO.CO2_addition)",
+            expr=0.5 * (co2_balance + (co2_balance ** 2 + co2_eps ** 2) ** 0.5),
+            doc="Post-treatment CO2 dose, >= 0 (added at non_RO.CO2_addition)",
         )
         product_flow = non_RO.CO2_addition.properties[0].flow_vol
         q_prod_mgd = pyunits.convert(
