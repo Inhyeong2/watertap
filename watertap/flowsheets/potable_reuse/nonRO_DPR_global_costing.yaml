@@ -44,6 +44,10 @@ defined_flows:
     value: 3.6508
     units: USD_2012/kg
     purity: 1
+  sulfuric_acid:  # optional pre-RO acid (DPR_flowsheet_v7), $162/dry short ton (93%), USD 2012, WateReuse Reuse-10-01 (2014) Table 4.3
+    value: 0.17857
+    units: USD_2012/kg
+    purity: 1
   lime:  # post-RO stabilization, hydrated lime Ca(OH)2, $179/dry short ton (USD 2012), Reuse-10-01 Table 4.3; CatCost v1.0.4: 0.15 USD_2020/kg
     value: 0.19731
     units: USD_2012/kg

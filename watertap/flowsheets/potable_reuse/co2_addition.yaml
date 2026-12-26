@@ -1,5 +1,5 @@
 # Copied from watertap/data/techno_economic/co2_addition.yaml for the DPR post-RO stabilization units.
-# Capital costs here are NOT used: DPR_flowsheet_v5 costs lime/CO2 feed systems from Reuse-10-01 (see add_costing).
+# Capital costs here are NOT used: DPR_flowsheet_v6 costs lime/CO2 feed systems from Reuse-10-01 (see add_costing).
 default:
   energy_electric_flow_vol_inlet:
     value: 0.0
